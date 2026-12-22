@@ -158,3 +158,6 @@
     .hero-chip.dim { background: #f1f5f9; color: var(--sub); border-color: var(--line2); }
     .brand h1 { font-size: clamp(14px, 4.1vw, 18px); overflow: hidden; text-overflow: ellipsis; }
     .brand .pill { flex: none; }
+    /* 상태 문구가 길어져서 위치와 상태를 두 줄로 나눕니다 */
+    .bus-bottom { flex-wrap: wrap; row-gap: 5px; }
+    .bus-bottom .bus-where { flex: 1 0 100%; }

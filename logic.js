@@ -83,15 +83,15 @@
     return { ok: true, asOf: payload.asOf, cached: payload.cached, buses: payload.buses, arrivals14: payload.arrivals14 };
   }
 
-  const STATE_LABELS = { ok: "탈 수 있어요", hurry: "서둘러요", dim: "탈 수 없어요" };
+  const STATE_LABELS = { ok: "탈 수 있어요", hurry: "서두르면 탈 수 있어요", dim: "탈 수 없어요" };
 
   // 남은 시간으로 상태를 정합니다. 파랑과 빨강 모두 같은 기준입니다(사용자 결정 2026-12-22):
-  // 5분 미만 "탈 수 없어요", 5~10분 "서둘러요", 10분 이상 "탈 수 있어요".
+  // 3분 이하 "탈 수 없어요", 3분 초과 10분 미만 "서두르면 탈 수 있어요", 10분 이상 "탈 수 있어요".
   function rowState(minutes, stop, config) {
-    const limits = (config && config.stateMin) || { hurry: 5, ok: 10 };
+    const limits = (config && config.stateMin) || { no: 3, ok: 10 };
     // 화면에 보이는 분(반올림)과 상태가 어긋나지 않도록 반올림한 값으로 판단합니다.
     minutes = Math.round(minutes);
-    if (minutes < limits.hurry) return "dim";
+    if (minutes <= limits.no) return "dim";
     if (minutes < limits.ok) return "hurry";
     return "ok";
   }
