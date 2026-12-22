@@ -144,3 +144,14 @@
     body.loading main { opacity: .45; pointer-events: none; }
     .toast { position: fixed; left: 50%; bottom: calc(24px + env(safe-area-inset-bottom)); transform: translate(-50%, 12px); max-width: calc(100% - 32px); padding: 10px 16px; border-radius: 999px; background: #0f172ae6; color: #fff; font-size: 13px; font-weight: 600; white-space: nowrap; opacity: 0; pointer-events: none; transition: opacity .2s, transform .2s; z-index: 2000; }
     .toast.show { opacity: 1; transform: translate(-50%, 0); }
+    /* 노선도: 아래에서 위로 */
+    .dg-cols { margin: 0 0 8px; }
+    .dg-row:first-of-type .dg-rail:before { top: 0; border-radius: 0; }
+    .dg-row.first .dg-rail:before { top: 50%; }
+    .dg-row.last .dg-rail:before { border-radius: 0 0 3px 3px; }
+    .dg-back { padding: 0 0 5px 12px; }
+    /* 위 카드에 나온 버스 표시 */
+    .bus-front.picked .bus-plate { background: var(--bus-color); color: #fff; outline: 2px solid #fff; }
+    .dg-bus.picked { background: #fef9c3; border-radius: 8px; box-shadow: 0 0 0 3px #fef9c3; }
+    .legend .key { width: auto; height: auto; padding: 0 4px; border-radius: 4px; background: #334155; color: #fff; font-style: normal; font-size: 10px; line-height: 14px; }
+    .legend .ghost { width: 12px; height: 12px; border-radius: 3px; background: #94a3b8; opacity: .55; }

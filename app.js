@@ -111,14 +111,16 @@
       const c = BUS_COLORS[color] || BUS_COLORS.unknown;
       return `<svg xmlns="http://www.w3.org/2000/svg" width="${width}" height="${height}" viewBox="0 0 26 28" aria-hidden="true"><rect x="3" y="1" width="20" height="24" rx="5" fill="${c}" stroke="#fff" stroke-width="2"/><rect x="1" y="9" width="3" height="5" rx="1" fill="${c}" stroke="#fff"/><rect x="22" y="9" width="3" height="5" rx="1" fill="${c}" stroke="#fff"/><rect x="7" y="3" width="12" height="2" rx="1" fill="#fff"/><rect x="6" y="6" width="14" height="8" rx="2" fill="#eaf8ff"/><circle cx="7" cy="19" r="1.5" fill="#fff4a8"/><circle cx="19" cy="19" r="1.5" fill="#fff4a8"/><rect x="10" y="17" width="6" height="3" rx="1" fill="#fff"/><rect x="4" y="21" width="3" height="5" rx="1" fill="#333"/><rect x="19" y="21" width="3" height="5" rx="1" fill="#333"/></svg>`;
     }
-    function busIconHtml(color, plate) {
+    let picked = [];
+    function isPicked(bus) { return picked.includes(String(bus.plate)); }
+    function busIconHtml(color, plate, pickedBus) {
       const c = BUS_COLORS[color] || BUS_COLORS.unknown;
       const p = /^\d{4}$/.test(String(plate)) ? String(plate) : "";
-      return `<span class="bus-front">${busSvg(color, 26, 28)}<span class="bus-plate" style="--bus-color:${c}${p ? "" : ";display:none"}">${p}</span></span>`;
+      return `<span class="bus-front${pickedBus ? " picked" : ""}">${busSvg(color, 26, 28)}<span class="bus-plate" style="--bus-color:${c}${p ? "" : ";display:none"}">${p}</span></span>`;
     }
     // 노선도 한 줄에 놓는 버스: 그림 + 번호 + 남은 시간(글자)
     function diagramBus(r, withTime) {
-      const item = el("span", `dg-bus ${r.color}${r.state === "dim" ? " faded" : ""}${withTime ? "" : " short"}`);
+      const item = el("span", `dg-bus ${r.color}${r.state === "dim" ? " faded" : ""}${withTime ? "" : " short"}${isPicked(r.bus) ? " picked" : ""}`);
       const icon = el("span", "dg-bus-icon");
       const svgDocument = new DOMParser().parseFromString(busSvg(r.color, 22, 24), "image/svg+xml");
       icon.append(document.importNode(svgDocument.documentElement, true));
@@ -146,11 +148,15 @@
     function showBuses(rows) {
       busLayer.clearLayers();
       rows.forEach(function (row) {
+        const mine = isPicked(row.bus);
+        const goingDown = row.seq != null && row.seq >= 18;
         const marker = L.marker([row.bus.lat, row.bus.lng], {
-          pane: "busPane", zIndexOffset: 2000,
-          icon: L.divIcon({ className: "bus-icon", html: busIconHtml(row.color, row.bus.plate), iconSize: [34, 46], iconAnchor: [17, 16] })
+          pane: "busPane", zIndexOffset: mine ? 3000 : goingDown ? 1000 : 2000,
+          icon: L.divIcon({ className: "bus-icon", html: busIconHtml(row.color, row.bus.plate, mine), iconSize: [34, 46], iconAnchor: [17, 16] })
         });
         let label = `${plateOf(row.bus)}번 \u00B7 ${row.station ? row.station.name : "위치 확인 안 됨"}`;
+        if (goingDown) { label += " \u00B7 독산역 쪽으로 내려가는 중"; marker.setOpacity(0.45); }
+        if (mine) label += " \u00B7 위 카드의 버스";
         if (row.entering) { label = `${plateOf(row.bus)}번 \u00B7 단지 안으로 들어가는 중(위치 멈춤)`; marker.setOpacity(0.6); }
         if (row.estimate.minutes != null) label += ` \u00B7 ${row.estimate.estimated ? "약 " : ""}${minText(row.estimate.minutes)}분 뒤`;
         marker.bindPopup(el("div", "", label));
@@ -228,15 +234,7 @@
     // ---------- 노선도 ----------
     function showDiagram(diagram) {
       const box = $("diagram");
-      box.replaceChildren(el("p", "dg-title", "독산역 \u2192 동일여고 (올라오는 방향)"));
-      diagram.up.forEach(function (entry) {
-        const s = entry.station;
-        const row = el("div", "dg-row");
-        const buses = el("div", "dg-buses");
-        entry.buses.forEach(function (r) { buses.append(diagramBus(r, true)); });
-        row.append(el("div", "dg-rail"), el("div", "dg-name", s.shortName), buses);
-        box.append(row);
-      });
+      box.replaceChildren(el("p", "dg-title", "아래(독산역)에서 위(단지)로 올라와요 \u2191"));
       const cols = el("div", "dg-cols");
       function busChips(list) {
         const buses = el("div", "dg-buses");
@@ -246,14 +244,14 @@
       function column(key, title, stops) {
         const col = el("div", "dg-col " + key);
         col.append(el("div", "dg-col-title", title));
-        stops.forEach(function (stop, index) {
-          const row = el("div", "dg-row" + (index === stops.length - 1 ? " last" : ""));
+        col.append(el("div", "dg-back", "\u21A9 동일여고로 돌아와 내려감"));
+        stops.slice().reverse().forEach(function (stop, index) {
+          const row = el("div", "dg-row" + (index === 0 ? " first" : ""));
           const name = el("div", "dg-name" + (stop.board ? " board" : ""), stop.label);
           if (stop.board) name.append(el("span", "dg-board", "타는 곳"));
           row.append(el("div", "dg-rail"), name, busChips(stop.buses));
           col.append(row);
         });
-        col.append(el("div", "dg-back", "\u21A9 동일여고로 돌아와 내려감"));
         return col;
       }
       cols.append(
@@ -267,12 +265,22 @@
         }))
       );
       box.append(cols);
+      const up = diagram.up.slice().reverse();
+      up.forEach(function (entry, index) {
+        const s = entry.station;
+        const row = el("div", "dg-row" + (index === up.length - 1 ? " last" : ""));
+        const buses = el("div", "dg-buses");
+        entry.buses.forEach(function (r) { buses.append(diagramBus(r, true)); });
+        row.append(el("div", "dg-rail"), el("div", "dg-name", s.shortName), buses);
+        box.append(row);
+      });
     }
 
     // ---------- 화면 갱신 ----------
     function render() {
       const rows = buildRows();
       const advice = BusLogic.advise(current.buses, { ...data, arrivals14: current.arrivals14 });
+      picked = ["A", "B"].filter(key => advice[key]).map(key => advice[key].plate);
       showHero(advice);
       showCompare(advice, rows);
       showBuses(rows);
