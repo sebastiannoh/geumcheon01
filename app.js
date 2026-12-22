@@ -129,7 +129,7 @@
       icon.append(document.importNode(svgDocument.documentElement, true));
       item.append(icon, el("span", "dg-bus-no", plateOf(r.bus)));
       if (withTime) {
-        const text = r.estimate.minutes != null ? `${r.estimate.estimated ? "약 " : ""}${minText(r.estimate.minutes)}분` : r.entering ? "단지 진입" : "";
+        const text = r.estimate.soon ? "곧 도착" : r.estimate.minutes != null ? `${r.estimate.estimated ? "약 " : ""}${minText(r.estimate.minutes)}분` : r.entering ? "단지 진입" : "";
         item.append(el("span", "dg-bus-eta", text));
       }
       return item;
@@ -137,7 +137,7 @@
 
     // ---------- 계산 결과를 한 번에 모으기 ----------
     function buildRows() {
-      const ctx = { ...data, arrivals14: current.arrivals14 };
+      const ctx = { ...data, arrivals14: current.arrivals14, asOf: current.asOf };
       return current.buses.map(function (bus) {
         const color = BusLogic.classify(bus.plate, data.vehicles);
         const seq = BusLogic.locate(bus, data.stations);
@@ -149,22 +149,16 @@
     }
 
     // 위치 정보가 마지막으로 바뀐 뒤 지난 시간(초). 알 수 없으면 0.
-    function positionAge(bus) {
-      const m = /^(\d{4})(\d{2})(\d{2})(\d{2})(\d{2})(\d{2})$/.exec(String(bus.dataTm || ""));
-      const now = Date.parse(current.asOf);
-      if (!m || !Number.isFinite(now)) return 0;
-      const then = Date.parse(`${m[1]}-${m[2]}-${m[3]}T${m[4]}:${m[5]}:${m[6]}+09:00`);
-      return Number.isFinite(then) ? (now - then) / 1000 : 0;
-    }
+    function positionAge(bus) { return BusLogic.positionAge(bus, current.asOf); }
 
     function showBuses(rows) {
       busLayer.clearLayers();
       const inside = [];
       rows.forEach(function (row) {
-        // 독산역 쪽으로 내려가는 버스(18번 정류소부터)는 그리지 않습니다.
-        if (row.seq != null && row.seq >= 18) return;
+        // 벽산1단지입구(16번)를 지난 버스와 내려가는 버스는 그리지 않습니다.
+        if (row.seq != null && row.seq >= 16) return;
         // 단지 안으로 들어가 위치가 멈춘 빨강 버스는 버스 그림 대신 글자표로 모읍니다.
-        if (row.entering && positionAge(row.bus) > 90) { inside.push(plateOf(row.bus)); return; }
+        if (row.entering && positionAge(row.bus) > BusLogic.STALE_SECONDS) { inside.push(plateOf(row.bus)); return; }
         const mine = isPicked(row.bus);
         const marker = L.marker([row.bus.lat, row.bus.lng], {
           pane: "busPane", zIndexOffset: mine ? 3000 : 2000,
@@ -173,7 +167,8 @@
         let label = `${plateOf(row.bus)}번 \u00B7 ${row.station ? row.station.name : "위치 확인 안 됨"}`;
         if (mine) label += " \u00B7 위 카드의 버스";
         if (row.entering) label = `${plateOf(row.bus)}번 \u00B7 동일여고를 지나 단지로 들어가는 중`;
-        if (row.estimate.minutes != null) label += ` \u00B7 ${row.estimate.estimated ? "약 " : ""}${minText(row.estimate.minutes)}분 뒤`;
+        if (row.estimate.soon) label += " \u00B7 곧 102동 도착";
+        else if (row.estimate.minutes != null) label += ` \u00B7 ${row.estimate.estimated ? "약 " : ""}${minText(row.estimate.minutes)}분 뒤`;
         marker.bindPopup(el("div", "", label));
         marker.addTo(busLayer);
       });
@@ -207,7 +202,7 @@
       $("hero-label").textContent = stop.color === "blue" ? "파랑 버스가 먼저 와요" : "빨강 버스가 먼저 와요";
       $("hero-title").replaceChildren(
         document.createTextNode({ A: "5단지 정류장으로 ", C: "벽산1단지입구로 ", B: "102동 앞으로 " }[advice.best]),
-        el("span", "", `${choice.estimated ? "약 " : ""}${minText(choice.minutes)}분 뒤`)
+        el("span", "", choice.soon ? "곧 도착" : `${choice.estimated ? "약 " : ""}${minText(choice.minutes)}분 뒤`)
       );
       $("hero-meta").textContent = `${choice.plate}번` + (stop.walk != null ? ` \u00B7 도보 ${stop.walk}분` : "");
       chip.textContent = BusLogic.STATE_LABELS[choice.state];
@@ -236,8 +231,8 @@
           const info = el("div", "opt-bus");
           info.append(el("span", "bus-no", choice.plate), el("span", "bus-where", row && row.station ? row.station.shortName : "위치 확인 안 됨"));
           left.append(info);
-          const time = el("b", "opt-time", (choice.estimated ? "약 " : "") + minText(choice.minutes));
-          time.append(el("small", "", "분 뒤"));
+          const time = el("b", "opt-time", choice.soon ? "곧 도착" : (choice.estimated ? "약 " : "") + minText(choice.minutes));
+          if (!choice.soon) time.append(el("small", "", "분 뒤"));
           right.append(time, el("span", "tag " + choice.state, labels[choice.state]));
         }
         card.append(left, right);
@@ -275,7 +270,7 @@
       cols.append(
         column("A", "\uD30C\uB791 \uB178\uC120", diagram.blue.map(function (entry) {
           const s = entry.station;
-          return { label: s.seq === 14 ? "5\uB2E8\uC9C0" : s.shortName + (s.seq === 15 ? "(\uD68C\uCC28)" : ""), board: s.seq === 14 || s.seq === 16, buses: entry.buses };
+          return { label: s.seq === 14 ? "5\uB2E8\uC9C0" : s.shortName + (s.seq === 15 ? "(\uD68C\uCC28)" : ""), board: s.seq === 14 || s.seq === 16, buses: s.seq >= 16 ? [] : entry.buses };
         })),
         column("B", "\uBE68\uAC15 \uB178\uC120 (\uB2E8\uC9C0 \uC548 \u00B7 \uB300\uB7B5)", diagram.red.map(function (entry) {
           const s = entry.stop;
@@ -297,12 +292,12 @@
     // ---------- 화면 갱신 ----------
     function render() {
       const rows = buildRows();
-      const advice = BusLogic.advise(current.buses, { ...data, arrivals14: current.arrivals14 });
+      const advice = BusLogic.advise(current.buses, { ...data, arrivals14: current.arrivals14, asOf: current.asOf });
       picked = ["A", "C", "B"].filter(key => advice[key]).map(key => advice[key].plate);
       showHero(advice);
       showCompare(advice, rows);
       showBuses(rows);
-      showDiagram(BusLogic.diagramRows(current.buses, { ...data, arrivals14: current.arrivals14 }));
+      showDiagram(BusLogic.diagramRows(current.buses, { ...data, arrivals14: current.arrivals14, asOf: current.asOf }));
       if (!loading) $("asof").textContent = current.asOf ? current.asOf.slice(11, 19) : "--:--:--";
       updateStatus();
     }

@@ -12,6 +12,18 @@
     return station ? station.seq : null;
   }
 
+  // 위치 정보가 이 시간(초)보다 오래 안 바뀌면 단지 안으로 들어가 멈춘 것으로 봅니다.
+  const STALE_SECONDS = 90;
+
+  // 위치 정보가 마지막으로 바뀐 뒤 지난 시간(초). 알 수 없으면 0.
+  function positionAge(bus, asOf) {
+    const m = /^(\d{4})(\d{2})(\d{2})(\d{2})(\d{2})(\d{2})$/.exec(String(bus.dataTm || ""));
+    const now = Date.parse(asOf);
+    if (!m || !Number.isFinite(now)) return 0;
+    const then = Date.parse(`${m[1]}-${m[2]}-${m[3]}T${m[4]}:${m[5]}:${m[6]}+09:00`);
+    return Number.isFinite(then) ? (now - then) / 1000 : 0;
+  }
+
   // 색과 위치, 도착 예측을 이용해 정류장 도착 시간을 계산합니다.
   function estimate(bus, data) {
     const color = classify(bus.plate, data.vehicles);
@@ -34,6 +46,10 @@
       };
     }
     if (color === "red" && seq === 13) {
+      // 동일여고를 막 지나 아직 위치가 갱신되는 빨강 버스는 곧 102동에 도착하는 차로 봅니다.
+      if (data.asOf && positionAge(bus, data.asOf) <= STALE_SECONDS) {
+        return { stop: "B", minutes: 1, estimated: true, soon: true, note: "" };
+      }
       return { stop: "B", minutes: null, estimated: true, note: "단지 안으로 들어가는 중" };
     }
     return none;
@@ -64,7 +80,7 @@
       const choice = {
         plate: String(bus.plate), minutes: result.minutes,
         slackMin: result.minutes - walk, hurry: state === "hurry", state: state,
-        estimated: result.estimated
+        estimated: result.estimated, soon: result.soon === true
       };
       if (!choices[result.stop] || choice.minutes < choices[result.stop].minutes) choices[result.stop] = choice;
     }
@@ -76,7 +92,7 @@
     if (best) {
       const choice = choices[best];
       const location = { A: "\uD83D\uDD35 5단지", C: "\uD83D\uDD35 벽산1단지입구", B: "\uD83D\uDD34 102동" }[best];
-      const timing = `${choice.estimated ? "약 " : ""}${Math.round(choice.minutes)}분 뒤`;
+      const timing = choice.soon ? "곧 도착" : `${choice.estimated ? "약 " : ""}${Math.round(choice.minutes)}분 뒤`;
       text = `${location} ${choice.plate}번 ${timing} \u00B7 ${STATE_LABELS[choice.state]}`;
     }
     return { A: choices.A, B: choices.B, C: choices.C, best, text };
@@ -205,7 +221,7 @@
     };
   }
 
-  const api = { STATE_LABELS, classify, locate, estimate, estimates, advise, normalize, rowState, arrowPoints, metersPerPixel, offsetPath, diagramRows };
+  const api = { STATE_LABELS, STALE_SECONDS, positionAge, classify, locate, estimate, estimates, advise, normalize, rowState, arrowPoints, metersPerPixel, offsetPath, diagramRows };
   if (typeof module !== "undefined" && module.exports) module.exports = api;
   else root.BusLogic = api;
 })(typeof window !== "undefined" ? window : globalThis);
