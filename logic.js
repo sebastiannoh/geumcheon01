@@ -39,12 +39,26 @@
     return none;
   }
 
-  // A와 B에 가장 먼저 도착하는 차를 고르고(탈 수 있는지와 상관없이) 상태와 문구를 만듭니다.
+  // 한 버스가 닿는 타는 곳을 모두 돌려줍니다.
+  // A = 5단지(파랑), C = 벽산1단지입구(파랑), B = 102동 앞(빨강).
+  function estimates(bus, data) {
+    const first = estimate(bus, data);
+    const list = first.stop && first.minutes != null ? [first] : [];
+    const table = data.eta.to16_blue;
+    const seq = locate(bus, data.stations);
+    if (table && classify(bus.plate, data.vehicles) === "blue" && seq >= 1 && seq <= 15) {
+      let minutes = table[String(seq)];
+      // 5단지 공식 도착 예측이 있으면 거기에 5단지에서 1단지입구까지 걸리는 시간을 더합니다.
+      if (first.stop === "A" && !first.estimated && table["14"] != null) minutes = first.minutes + table["14"];
+      if (minutes != null) list.push({ stop: "C", minutes: minutes, estimated: true, note: "" });
+    }
+    return list;
+  }
+
+  // 타는 곳마다 가장 먼저 도착하는 차를 고르고(탈 수 있는지와 상관없이) 상태와 문구를 만듭니다.
   function advise(buses, data) {
-    const choices = { A: null, B: null };
-    for (const bus of buses) {
-      const result = estimate(bus, data);
-      if (!result.stop || result.minutes == null) continue;
+    const choices = { A: null, C: null, B: null };
+    for (const bus of buses) for (const result of estimates(bus, data)) {
       const walk = data.config.walkMin[result.stop];
       const state = rowState(result.minutes, result.stop, data.config);
       const choice = {
@@ -55,16 +69,17 @@
       if (!choices[result.stop] || choice.minutes < choices[result.stop].minutes) choices[result.stop] = choice;
     }
     let best = null;
-    if (choices.A && choices.B) best = choices.A.minutes <= choices.B.minutes ? "A" : "B";
-    else best = choices.A ? "A" : choices.B ? "B" : null;
+    for (const key of ["A", "C", "B"]) {
+      if (choices[key] && (!best || choices[key].minutes < choices[best].minutes)) best = key;
+    }
     let text = "올라오는 버스가 안 보여요";
     if (best) {
       const choice = choices[best];
-      const location = best === "A" ? "\uD83D\uDD35 5단지" : "\uD83D\uDD34 102동";
+      const location = { A: "\uD83D\uDD35 5단지", C: "\uD83D\uDD35 벽산1단지입구", B: "\uD83D\uDD34 102동" }[best];
       const timing = `${choice.estimated ? "약 " : ""}${Math.round(choice.minutes)}분 뒤`;
       text = `${location} ${choice.plate}번 ${timing} \u00B7 ${STATE_LABELS[choice.state]}`;
     }
-    return { A: choices.A, B: choices.B, best, text };
+    return { A: choices.A, B: choices.B, C: choices.C, best, text };
   }
 
   // 창구 응답이 약속한 JSON 모양인지 검사하고 필요한 필드만 돌려줍니다.
@@ -190,7 +205,7 @@
     };
   }
 
-  const api = { STATE_LABELS, classify, locate, estimate, advise, normalize, rowState, arrowPoints, metersPerPixel, offsetPath, diagramRows };
+  const api = { STATE_LABELS, classify, locate, estimate, estimates, advise, normalize, rowState, arrowPoints, metersPerPixel, offsetPath, diagramRows };
   if (typeof module !== "undefined" && module.exports) module.exports = api;
   else root.BusLogic = api;
 })(typeof window !== "undefined" ? window : globalThis);

@@ -161,3 +161,15 @@
     /* 상태 문구가 길어져서 위치와 상태를 두 줄로 나눕니다 */
     .bus-bottom { flex-wrap: wrap; row-gap: 5px; }
     .bus-bottom .bus-where { flex: 1 0 100%; }
+    /* 타는 곳 세 곳을 한 줄씩 보여 주는 카드 */
+    .compare { grid-template-columns: minmax(0, 1fr); gap: 8px; }
+    .opt { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; column-gap: 10px; padding: 10px 12px; }
+    .opt-left { min-width: 0; }
+    .opt-head { flex-wrap: wrap; }
+    .opt .pick { position: static; margin-left: 2px; }
+    .opt-bus { display: flex; align-items: baseline; gap: 6px; margin-top: 4px; min-width: 0; }
+    .opt-bus .bus-no { font-size: 16px; font-weight: 800; color: var(--ink); flex: none; }
+    .opt-right { display: flex; flex-direction: column; align-items: flex-end; gap: 4px; }
+    .opt-time { font-size: 16px; font-weight: 800; color: var(--c); white-space: nowrap; }
+    .opt-time small { font-size: 11.5px; font-weight: 700; margin-left: 1px; }
+    .opt-none { padding: 4px 0 0; }

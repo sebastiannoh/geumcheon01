@@ -10,9 +10,12 @@
     };
     const STOP = {
       A: { name: "5단지", full: "벽산아파트5단지", color: "blue", walk: data.config.walkMin.A },
+      C: { name: "벽산1단지입구", full: "벽산1단지입구", color: "blue", walk: null },
       B: { name: "102동", full: "102동 앞", color: "red", walk: data.config.walkMin.B }
     };
     const stationA = data.stations.find(s => s.seq === 14);
+    const stationC = data.stations.find(s => s.seq === 16);
+    STOP.C.latlng = [stationC.lat, stationC.lng];
     const stopB = data.redLoop.stops.find(s => s.board) || data.redLoop.stops[0];
     STOP.A.latlng = [stationA.lat, stationA.lng];
     STOP.B.latlng = [stopB.lat, stopB.lng];
@@ -76,13 +79,13 @@
           icon: L.divIcon({ className: "station-icon-wrap", html: icon.outerHTML, iconSize: [size, size], iconAnchor: [size / 2, size / 2] })
         }).addTo(map);
         marker.bindPopup(el("div", "", popup));
-        entries.push({ marker, label, minZoom, board, top: board && letter === "A" });
+        entries.push({ marker, label, minZoom, board, top: board && letter !== "C" });
       }
       data.stations.slice().sort((a, b) => Number(b.seq <= 13) - Number(a.seq <= 13)).forEach(function (s) {
-        const board = s.seq === 14;
+        const board = s.seq === 14 || s.seq === 16;
         const blueStop = s.seq >= 14 && s.seq <= 17;
-        addStop(s.lat, s.lng, blueStop ? "station-blue" : "station-green", board, "A",
-          board ? "타는 곳 \u00B7 5단지" : s.shortName + (s.seq === 15 ? "(회차)" : ""),
+        addStop(s.lat, s.lng, blueStop ? "station-blue" : "station-green", board, s.seq === 16 ? "C" : "A",
+          board ? "타는 곳 \u00B7 " + (s.seq === 14 ? "5단지" : "1단지입구") : s.shortName + (s.seq === 15 ? "(회차)" : ""),
           s.name + (s.arsId ? " \u00B7 " + s.arsId : ""), s.seq >= 18 ? 16 : 15);
       });
       data.redLoop.stops.forEach(function (s) {
@@ -166,7 +169,7 @@
 
     // ---------- 추천 카드 ----------
     function showHero(advice) {
-      $("hero").className = "card hero" + (advice.best ? " " + advice.best : "");
+      $("hero").className = "card hero" + (advice.best ? (STOP[advice.best].color === "blue" ? " A" : " B") : "");
       const chip = $("hero-chip");
       chip.className = "hero-chip";
       if (!advice.best) {
@@ -178,12 +181,12 @@
       }
       const choice = advice[advice.best];
       const stop = STOP[advice.best];
-      $("hero-label").textContent = advice.best === "A" ? "파랑 버스가 먼저 와요" : "빨강 버스가 먼저 와요";
+      $("hero-label").textContent = stop.color === "blue" ? "파랑 버스가 먼저 와요" : "빨강 버스가 먼저 와요";
       $("hero-title").replaceChildren(
-        document.createTextNode(advice.best === "A" ? "5단지 정류장으로 " : "102동 앞으로 "),
+        document.createTextNode({ A: "5단지 정류장으로 ", C: "벽산1단지입구로 ", B: "102동 앞으로 " }[advice.best]),
         el("span", "", `${choice.estimated ? "약 " : ""}${minText(choice.minutes)}분 뒤`)
       );
-      $("hero-meta").textContent = `${choice.plate}번 \u00B7 도보 ${stop.walk}분`;
+      $("hero-meta").textContent = `${choice.plate}번` + (stop.walk != null ? ` \u00B7 도보 ${stop.walk}분` : "");
       chip.textContent = BusLogic.STATE_LABELS[choice.state];
       if (choice.state !== "ok") chip.classList.add(choice.state);
     }
@@ -192,37 +195,28 @@
       const box = $("compare");
       box.replaceChildren();
       const labels = BusLogic.STATE_LABELS;
-      ["A", "B"].forEach(function (key) {
+      ["A", "C", "B"].forEach(function (key) {
         const stop = STOP[key];
-        const card = el("button", `opt ${key}${advice.best === key ? " best" : ""}`);
+        const choice = advice[key];
+        const card = el("button", `opt ${stop.color === "blue" ? "A" : "B"}${advice.best === key ? " best" : ""}`);
+        const left = el("div", "opt-left");
         const head = el("div", "opt-head");
-        head.append(el("i", "dot " + stop.color), document.createTextNode(key === "A" ? "파랑 버스" : "빨강 버스"));
-        card.append(head, el("div", "opt-walk", `${stop.name} \u00B7 도보 ${stop.walk}분`));
-        if (advice.best === key) card.append(el("span", "pick", "먼저 도착"));
-        const mine = rows.filter(r => r.estimate.stop === key && r.estimate.minutes != null)
-          .sort((a, b) => a.estimate.minutes - b.estimate.minutes).slice(0, 1);
-        const entering = [];
-        if (!mine.length && !entering.length) card.append(el("div", "opt-none", "올라오는 차 없음"));
-        mine.forEach(function (r) {
-          const item = el("div", "bus-row" + (r.state === "dim" ? " dim" : ""));
-          const top = el("div", "bus-top");
-          const time = el("b", "", (r.estimate.estimated ? "약 " : "") + minText(r.estimate.minutes));
+        head.append(el("i", "dot " + stop.color), document.createTextNode(`${stop.color === "blue" ? "파랑" : "빨강"} \u00B7 ${stop.name}`));
+        if (advice.best === key) head.append(el("span", "pick", "먼저 도착"));
+        left.append(head);
+        const right = el("div", "opt-right");
+        if (!choice) {
+          left.append(el("div", "opt-none", "올라오는 차 없음"));
+        } else {
+          const row = rows.find(r => String(r.bus.plate) === choice.plate);
+          const info = el("div", "opt-bus");
+          info.append(el("span", "bus-no", choice.plate), el("span", "bus-where", row && row.station ? row.station.shortName : "위치 확인 안 됨"));
+          left.append(info);
+          const time = el("b", "opt-time", (choice.estimated ? "약 " : "") + minText(choice.minutes));
           time.append(el("small", "", "분 뒤"));
-          top.append(el("span", "bus-no", plateOf(r.bus)), time);
-          const bottom = el("div", "bus-bottom");
-          bottom.append(el("span", "bus-where", r.station ? r.station.shortName : "위치 확인 안 됨"), el("span", "tag " + r.state, labels[r.state]));
-          item.append(top, bottom);
-          card.append(item);
-        });
-        entering.forEach(function (r) {
-          const item = el("div", "bus-row");
-          const top = el("div", "bus-top");
-          top.append(el("span", "bus-no", plateOf(r.bus)));
-          const bottom = el("div", "bus-bottom");
-          bottom.append(el("span", "bus-where", "단지 안으로 들어가는 중"), el("span", "tag dim", "위치 멈춤"));
-          item.append(top, bottom);
-          card.append(item);
-        });
+          right.append(time, el("span", "tag " + choice.state, labels[choice.state]));
+        }
+        card.append(left, right);
         card.addEventListener("click", function () {
           selectTab("map");
           map.flyTo(stop.latlng, 16, { duration: 0.6 });
@@ -257,7 +251,7 @@
       cols.append(
         column("A", "\uD30C\uB791 \uB178\uC120", diagram.blue.map(function (entry) {
           const s = entry.station;
-          return { label: s.seq === 14 ? "5\uB2E8\uC9C0" : s.shortName + (s.seq === 15 ? "(\uD68C\uCC28)" : ""), board: s.seq === 14, buses: entry.buses };
+          return { label: s.seq === 14 ? "5\uB2E8\uC9C0" : s.shortName + (s.seq === 15 ? "(\uD68C\uCC28)" : ""), board: s.seq === 14 || s.seq === 16, buses: entry.buses };
         })),
         column("B", "\uBE68\uAC15 \uB178\uC120 (\uB2E8\uC9C0 \uC548 \u00B7 \uB300\uB7B5)", diagram.red.map(function (entry) {
           const s = entry.stop;
@@ -280,7 +274,7 @@
     function render() {
       const rows = buildRows();
       const advice = BusLogic.advise(current.buses, { ...data, arrivals14: current.arrivals14 });
-      picked = ["A", "B"].filter(key => advice[key]).map(key => advice[key].plate);
+      picked = ["A", "C", "B"].filter(key => advice[key]).map(key => advice[key].plate);
       showHero(advice);
       showCompare(advice, rows);
       showBuses(rows);
