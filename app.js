@@ -277,7 +277,7 @@
       showCompare(advice, rows);
       showBuses(rows);
       showDiagram(BusLogic.diagramRows(current.buses, { ...data, arrivals14: current.arrivals14 }));
-      $("asof").textContent = current.asOf ? current.asOf.slice(11, 19) : "--:--:--";
+      if (!loading) $("asof").textContent = current.asOf ? current.asOf.slice(11, 19) : "--:--:--";
       updateStatus();
     }
 
@@ -298,21 +298,40 @@
         current = { ...window.BUS_MOCK, isMock: true };
         fail("");
         render();
-        return;
+        return true;
       }
       try {
         const response = await fetch(proxyUrl);
         const payload = BusLogic.normalize(await response.json());
         if (!payload.ok) {
           fail(payload.error === "quota" ? "오늘 조회 한도를 다 썼어요." : "버스 정보를 못 받았어요. 버스 앱으로 확인해 주세요.");
-          return;
+          return false;
         }
         current = { ...payload, isMock: false };
         fail("");
         render();
+        return true;
       } catch (error) {
         fail("버스 정보를 못 받았어요. 버스 앱으로 확인해 주세요.");
+        return false;
       }
+    }
+
+    // ---------- 새로고침 표시 ----------
+    let loading = false;
+    let toastTimer = null;
+    function setLoading(on) {
+      loading = on;
+      $("refresh").classList.toggle("loading", on);
+      document.body.classList.toggle("loading", on);
+      $("asof").textContent = on ? "불러오는 중" : (current.asOf ? current.asOf.slice(11, 19) : "--:--:--");
+    }
+    function toast(message) {
+      const box = $("toast");
+      box.textContent = message;
+      box.classList.add("show");
+      clearTimeout(toastTimer);
+      toastTimer = setTimeout(function () { box.classList.remove("show"); }, 2500);
     }
 
     function startAutoRefresh() {
@@ -332,16 +351,21 @@
       }, 30000);
     }
 
-    function onRefresh() {
-      const button = $("refresh");
-      button.classList.remove("spin");
-      void button.offsetWidth;
-      button.classList.add("spin");
-      if (paused) { startAutoRefresh(); getData(); return; }
+    async function onRefresh() {
+      if (loading) return;
+      if (paused) startAutoRefresh();
+      const before = current.asOf;
+      setLoading(true);
+      const shown = new Promise(function (resolve) { setTimeout(resolve, 700); });
       const now = Date.now();
-      if (now - lastManual < 5000) return;
-      lastManual = now;
-      getData();
+      let ok = true;
+      if (now - lastManual >= 5000) { lastManual = now; ok = await getData(); }
+      await shown;
+      setLoading(false);
+      if (!ok) toast("버스 정보를 못 받았어요");
+      else if (current.isMock) toast("연습용 화면이에요");
+      else if (current.asOf === before) toast("아직 같은 정보예요. 30초쯤 뒤에 바뀌어요");
+      else toast("새 정보로 바꿨어요");
     }
 
     function selectTab(name) {
