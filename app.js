@@ -10,7 +10,7 @@
     };
     const STOP = {
       A: { name: "5단지", full: "벽산아파트5단지", color: "blue", walk: data.config.walkMin.A },
-      C: { name: "벽산1단지입구", full: "벽산1단지입구", color: "blue", walk: null },
+      C: { name: "벽산1단지입구", full: "벽산1단지입구", color: "blue", walk: data.config.walkMin.C },
       B: { name: "102동", full: "102동 앞", color: "red", walk: data.config.walkMin.B }
     };
     const stationA = data.stations.find(s => s.seq === 14);
@@ -202,6 +202,7 @@
         const left = el("div", "opt-left");
         const head = el("div", "opt-head");
         head.append(el("i", "dot " + stop.color), document.createTextNode(`${stop.color === "blue" ? "파랑" : "빨강"} \u00B7 ${stop.name}`));
+        if (stop.walk != null) head.append(el("span", "opt-walk", `도보 ${stop.walk}분`));
         if (advice.best === key) head.append(el("span", "pick", "먼저 도착"));
         left.append(head);
         const right = el("div", "opt-right");
