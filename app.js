@@ -398,6 +398,23 @@
       if (isMap) map.invalidateSize();
     }
 
+    // 더 새로운 화면이 올라와 있으면(휴대폰이 예전 첫 화면을 기억하고 있을 때) 새 주소로 다시 엽니다.
+    (function checkVersion() {
+      const meta = document.querySelector('meta[name="app-version"]');
+      const mine = meta ? meta.content : "DEV";
+      if (mine === "DEV") return;
+      fetch("version.txt?t=" + Date.now(), { cache: "no-store" }).then(function (response) {
+        return response.ok ? response.text() : "";
+      }).then(function (text) {
+        const latest = text.trim();
+        if (!/^\d{14}$/.test(latest) || latest === mine) return;
+        const params = new URLSearchParams(location.search);
+        if (params.get("r") === latest) return;
+        params.set("r", latest);
+        location.replace(location.pathname + "?" + params.toString() + location.hash);
+      }).catch(function () {});
+    })();
+
     drawMap();
     $("tab-map").addEventListener("click", () => selectTab("map"));
     $("tab-diagram").addEventListener("click", () => selectTab("diagram"));
