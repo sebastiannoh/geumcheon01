@@ -61,7 +61,7 @@
     if (best) {
       const choice = choices[best];
       const location = best === "A" ? "\uD83D\uDD35 5단지" : "\uD83D\uDD34 102동";
-      const timing = `${choice.estimated ? "약 " : ""}${Math.floor(choice.minutes)}분 뒤`;
+      const timing = `${choice.estimated ? "약 " : ""}${Math.round(choice.minutes)}분 뒤`;
       text = `${location} ${choice.plate}번 ${timing} \u00B7 ${STATE_LABELS[choice.state]}`;
     }
     return { A: choices.A, B: choices.B, best, text };
@@ -89,6 +89,8 @@
   // 5분 미만 "탈 수 없어요", 5~10분 "서둘러요", 10분 이상 "탈 수 있어요".
   function rowState(minutes, stop, config) {
     const limits = (config && config.stateMin) || { hurry: 5, ok: 10 };
+    // 화면에 보이는 분(반올림)과 상태가 어긋나지 않도록 반올림한 값으로 판단합니다.
+    minutes = Math.round(minutes);
     if (minutes < limits.hurry) return "dim";
     if (minutes < limits.ok) return "hurry";
     return "ok";

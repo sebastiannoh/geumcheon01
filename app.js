@@ -23,7 +23,7 @@
     let paused = false;
     let lastManual = 0;
 
-    const minText = m => String(Math.floor(m));
+    const minText = m => String(Math.round(m));
     const plateOf = bus => (/^\d{4}$/.test(String(bus.plate)) ? String(bus.plate) : "");
 
     // ---------- 지도 ----------
