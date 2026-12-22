@@ -85,11 +85,12 @@
 
   const STATE_LABELS = { ok: "탈 수 있어요", hurry: "서둘러요", dim: "탈 수 없어요" };
 
-  // 남은 시간과 도보 시간을 비교해 목록 상태를 정합니다.
+  // 남은 시간으로 상태를 정합니다. 파랑과 빨강 모두 같은 기준입니다(사용자 결정 2026-12-22):
+  // 5분 미만 "탈 수 없어요", 5~10분 "서둘러요", 10분 이상 "탈 수 있어요".
   function rowState(minutes, stop, config) {
-    const walk = config.walkMin[stop];
-    if (minutes < walk - config.tightMin) return "dim";
-    if (minutes < walk) return "hurry";
+    const limits = (config && config.stateMin) || { hurry: 5, ok: 10 };
+    if (minutes < limits.hurry) return "dim";
+    if (minutes < limits.ok) return "hurry";
     return "ok";
   }
 
