@@ -148,11 +148,23 @@
       });
     }
 
+    // 위치 정보가 마지막으로 바뀐 뒤 지난 시간(초). 알 수 없으면 0.
+    function positionAge(bus) {
+      const m = /^(\d{4})(\d{2})(\d{2})(\d{2})(\d{2})(\d{2})$/.exec(String(bus.dataTm || ""));
+      const now = Date.parse(current.asOf);
+      if (!m || !Number.isFinite(now)) return 0;
+      const then = Date.parse(`${m[1]}-${m[2]}-${m[3]}T${m[4]}:${m[5]}:${m[6]}+09:00`);
+      return Number.isFinite(then) ? (now - then) / 1000 : 0;
+    }
+
     function showBuses(rows) {
       busLayer.clearLayers();
+      const inside = [];
       rows.forEach(function (row) {
         // 독산역 쪽으로 내려가는 버스(18번 정류소부터)는 그리지 않습니다.
         if (row.seq != null && row.seq >= 18) return;
+        // 단지 안으로 들어가 위치가 멈춘 빨강 버스는 버스 그림 대신 글자표로 모읍니다.
+        if (row.entering && positionAge(row.bus) > 90) { inside.push(plateOf(row.bus)); return; }
         const mine = isPicked(row.bus);
         const marker = L.marker([row.bus.lat, row.bus.lng], {
           pane: "busPane", zIndexOffset: mine ? 3000 : 2000,
@@ -160,11 +172,22 @@
         });
         let label = `${plateOf(row.bus)}번 \u00B7 ${row.station ? row.station.name : "위치 확인 안 됨"}`;
         if (mine) label += " \u00B7 위 카드의 버스";
-        if (row.entering) { label = `${plateOf(row.bus)}번 \u00B7 단지 안으로 들어가는 중(위치 멈춤)`; marker.setOpacity(0.6); }
+        if (row.entering) label = `${plateOf(row.bus)}번 \u00B7 동일여고를 지나 단지로 들어가는 중`;
         if (row.estimate.minutes != null) label += ` \u00B7 ${row.estimate.estimated ? "약 " : ""}${minText(row.estimate.minutes)}분 뒤`;
         marker.bindPopup(el("div", "", label));
         marker.addTo(busLayer);
       });
+      const plates = inside.filter(Boolean);
+      if (plates.length) {
+        const stops = data.redLoop.stops;
+        const center = [stops.reduce((sum, s) => sum + s.lat, 0) / stops.length, stops.reduce((sum, s) => sum + s.lng, 0) / stops.length];
+        const chip = L.marker(center, {
+          pane: "busPane", zIndexOffset: 1500,
+          icon: L.divIcon({ className: "inside-chip-wrap", html: `<span class="inside-chip">${plates.join(", ")} 단지 안</span>`, iconSize: [0, 0] })
+        });
+        chip.bindPopup(el("div", "", `${plates.join(", ")}번 \u00B7 단지 안으로 들어간 빨강 버스예요. 단지 안에서는 위치가 갱신되지 않아 정확한 위치는 알 수 없어요.`));
+        chip.addTo(busLayer);
+      }
     }
 
     // ---------- 추천 카드 ----------
