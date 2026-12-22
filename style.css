@@ -155,3 +155,6 @@
     .dg-bus.picked { background: #fef9c3; border-radius: 8px; box-shadow: 0 0 0 3px #fef9c3; }
     .legend .key { width: auto; height: auto; padding: 0 4px; border-radius: 4px; background: #334155; color: #fff; font-style: normal; font-size: 10px; line-height: 14px; }
     .legend .ghost { width: 12px; height: 12px; border-radius: 3px; background: #94a3b8; opacity: .55; }
+    .hero-chip.dim { background: #f1f5f9; color: var(--sub); border-color: var(--line2); }
+    .brand h1 { font-size: clamp(14px, 4.1vw, 18px); overflow: hidden; text-overflow: ellipsis; }
+    .brand .pill { flex: none; }

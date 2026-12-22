@@ -39,17 +39,17 @@
     return none;
   }
 
-  // A와 B에서 탈 수 있는 가장 빠른 차를 골라 추천 문구를 만듭니다.
+  // A와 B에 가장 먼저 도착하는 차를 고르고(탈 수 있는지와 상관없이) 상태와 문구를 만듭니다.
   function advise(buses, data) {
     const choices = { A: null, B: null };
     for (const bus of buses) {
       const result = estimate(bus, data);
       if (!result.stop || result.minutes == null) continue;
       const walk = data.config.walkMin[result.stop];
-      if (result.minutes < walk - data.config.tightMin) continue;
+      const state = rowState(result.minutes, result.stop, data.config);
       const choice = {
         plate: String(bus.plate), minutes: result.minutes,
-        slackMin: result.minutes - walk, hurry: result.minutes < walk,
+        slackMin: result.minutes - walk, hurry: state === "hurry", state: state,
         estimated: result.estimated
       };
       if (!choices[result.stop] || choice.minutes < choices[result.stop].minutes) choices[result.stop] = choice;
@@ -57,12 +57,12 @@
     let best = null;
     if (choices.A && choices.B) best = choices.A.minutes <= choices.B.minutes ? "A" : "B";
     else best = choices.A ? "A" : choices.B ? "B" : null;
-    let text = "지금 탈 만한 버스가 안 보여요";
+    let text = "올라오는 버스가 안 보여요";
     if (best) {
       const choice = choices[best];
       const location = best === "A" ? "\uD83D\uDD35 5단지" : "\uD83D\uDD34 102동";
       const timing = `${choice.estimated ? "약 " : ""}${Math.floor(choice.minutes)}분 뒤`;
-      text = `${location} ${choice.plate}번 ${timing} \u00B7 ${choice.hurry ? "서두르면 탈 수 있어요" : "지금 나가면 탈 수 있어요"}`;
+      text = `${location} ${choice.plate}번 ${timing} \u00B7 ${STATE_LABELS[choice.state]}`;
     }
     return { A: choices.A, B: choices.B, best, text };
   }
@@ -82,6 +82,8 @@
     if (!validBuses || !validArrivals) return { ok: false, reason: "버스 자료 형식이 올바르지 않습니다" };
     return { ok: true, asOf: payload.asOf, cached: payload.cached, buses: payload.buses, arrivals14: payload.arrivals14 };
   }
+
+  const STATE_LABELS = { ok: "탈 수 있어요", hurry: "서둘러요", dim: "탈 수 없어요" };
 
   // 남은 시간과 도보 시간을 비교해 목록 상태를 정합니다.
   function rowState(minutes, stop, config) {
@@ -185,7 +187,7 @@
     };
   }
 
-  const api = { classify, locate, estimate, advise, normalize, rowState, arrowPoints, metersPerPixel, offsetPath, diagramRows };
+  const api = { STATE_LABELS, classify, locate, estimate, advise, normalize, rowState, arrowPoints, metersPerPixel, offsetPath, diagramRows };
   if (typeof module !== "undefined" && module.exports) module.exports = api;
   else root.BusLogic = api;
 })(typeof window !== "undefined" ? window : globalThis);
