@@ -3,7 +3,8 @@
 
   // 차량 번호 뒤 네 자리로 운행 색을 찾습니다.
   function classify(plateLast4, vehicles) {
-    return vehicles[String(plateLast4)] || "unknown";
+    const key = String(plateLast4);
+    return vehicles && Object.prototype.hasOwnProperty.call(vehicles, key) ? vehicles[key] : "unknown";
   }
 
   // 마지막 통과 정류소 ID에 맞는 순번을 찾습니다.
@@ -15,13 +16,20 @@
   // 위치 정보가 이 시간(초)보다 오래 안 바뀌면 단지 안으로 들어가 멈춘 것으로 봅니다.
   const STALE_SECONDS = 90;
 
-  // 위치 정보가 마지막으로 바뀐 뒤 지난 시간(초). 알 수 없으면 0.
+  // 위치 정보가 마지막으로 바뀐 뒤 지난 시간(초). 시각을 읽을 수 없으면 null.
   function positionAge(bus, asOf) {
-    const m = /^(\d{4})(\d{2})(\d{2})(\d{2})(\d{2})(\d{2})$/.exec(String(bus.dataTm || ""));
+    const m = /^(\d{4})(\d{2})(\d{2})(\d{2})(\d{2})(\d{2})$/.exec(String((bus && bus.dataTm) || ""));
     const now = Date.parse(asOf);
-    if (!m || !Number.isFinite(now)) return 0;
+    if (!m || !Number.isFinite(now)) return null;
     const then = Date.parse(`${m[1]}-${m[2]}-${m[3]}T${m[4]}:${m[5]}:${m[6]}+09:00`);
-    return Number.isFinite(then) ? (now - then) / 1000 : 0;
+    return Number.isFinite(then) ? (now - then) / 1000 : null;
+  }
+
+  // 위치가 최근(STALE_SECONDS 이내)에 바뀌었는지. 시각을 알 수 없으면 "최근 아님"으로 봅니다.
+  // 계산(estimate)과 지도(단지 안 글자표)가 모두 이 함수로 판단합니다.
+  function isFresh(bus, asOf) {
+    const age = positionAge(bus, asOf);
+    return age != null && age <= STALE_SECONDS;
   }
 
   // 색과 위치, 도착 예측을 이용해 정류장 도착 시간을 계산합니다.
@@ -47,7 +55,7 @@
     }
     if (color === "red" && seq === 13) {
       // 동일여고를 막 지나 아직 위치가 갱신되는 빨강 버스는 곧 102동에 도착하는 차로 봅니다.
-      if (data.asOf && positionAge(bus, data.asOf) <= STALE_SECONDS) {
+      if (isFresh(bus, data.asOf)) {
         return { stop: "B", minutes: 1, estimated: true, soon: true, note: "" };
       }
       return { stop: "B", minutes: null, estimated: true, note: "단지 안으로 들어가는 중" };
@@ -63,6 +71,12 @@
     const table = data.eta.to16_blue;
     const seq = locate(bus, data.stations);
     if (table && classify(bus.plate, data.vehicles) === "blue" && seq >= 1 && seq <= 15) {
+      // 1단지입구(16번) 공식 도착 예측이 있으면 그 값을 먼저 씁니다(파랑 버스만 여기 옵니다).
+      const official = (data.arrivals16 || []).find(item => String(item.plate) === String(bus.plate));
+      if (official && Number.isFinite(Number(official.seconds))) {
+        list.push({ stop: "C", minutes: Number(official.seconds) / 60, estimated: false, note: "" });
+        return list;
+      }
       let minutes = table[String(seq)];
       // 5단지 공식 도착 예측이 있으면 거기에 5단지에서 1단지입구까지 걸리는 시간을 더합니다.
       if (first.stop === "A" && !first.estimated && table["14"] != null) minutes = first.minutes + table["14"];
@@ -109,9 +123,12 @@
     const validBuses = payload.buses.every(bus => bus && typeof bus.plate === "string" &&
       Number.isFinite(bus.lat) && Number.isFinite(bus.lng) && bus.lastStnId != null &&
       Number.isFinite(bus.sectOrd) && Number.isFinite(bus.stopFlag) && typeof bus.dataTm === "string");
-    const validArrivals = payload.arrivals14.every(item => item && typeof item.plate === "string" && Number.isFinite(item.seconds));
-    if (!validBuses || !validArrivals) return { ok: false, reason: "버스 자료 형식이 올바르지 않습니다" };
-    return { ok: true, asOf: payload.asOf, cached: payload.cached, buses: payload.buses, arrivals14: payload.arrivals14 };
+    const arrivalsOk = list => list.every(item => item && typeof item.plate === "string" && Number.isFinite(item.seconds));
+    // arrivals16은 나중에 생긴 필드라 예전 창구 응답에는 없을 수 있습니다. 없으면 빈 배열로 봅니다.
+    const arrivals16 = payload.arrivals16 === undefined ? [] : payload.arrivals16;
+    if (!Array.isArray(arrivals16)) return { ok: false, reason: "응답 형식이 올바르지 않습니다" };
+    if (!validBuses || !arrivalsOk(payload.arrivals14) || !arrivalsOk(arrivals16)) return { ok: false, reason: "버스 자료 형식이 올바르지 않습니다" };
+    return { ok: true, asOf: payload.asOf, cached: payload.cached, buses: payload.buses, arrivals14: payload.arrivals14, arrivals16: arrivals16 };
   }
 
   const STATE_LABELS = { ok: "탈 수 있어요", hurry: "서둘러요", dim: "탈 수 없어요" };
@@ -120,6 +137,8 @@
   // 3분 이하 "탈 수 없어요", 3분 초과 10분 미만 "서둘러요", 10분 이상 "탈 수 있어요".
   function rowState(minutes, stop, config) {
     const limits = (config && config.stateMin) || { no: 3, ok: 10 };
+    // 남은 시간이 숫자가 아니면 탈 수 있다고 말하지 않습니다.
+    if (typeof minutes !== "number" || !Number.isFinite(minutes)) return "dim";
     // 화면에 보이는 분(반올림)과 상태가 어긋나지 않도록 반올림한 값으로 판단합니다.
     minutes = Math.round(minutes);
     if (minutes <= limits.no) return "dim";
@@ -221,7 +240,7 @@
     };
   }
 
-  const api = { STATE_LABELS, STALE_SECONDS, positionAge, classify, locate, estimate, estimates, advise, normalize, rowState, arrowPoints, metersPerPixel, offsetPath, diagramRows };
+  const api = { STATE_LABELS, STALE_SECONDS, positionAge, isFresh, classify, locate, estimate, estimates, advise, normalize, rowState, arrowPoints, metersPerPixel, offsetPath, diagramRows };
   if (typeof module !== "undefined" && module.exports) module.exports = api;
   else root.BusLogic = api;
 })(typeof window !== "undefined" ? window : globalThis);

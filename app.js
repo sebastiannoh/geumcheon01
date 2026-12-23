@@ -20,11 +20,12 @@
     STOP.A.latlng = [stationA.lat, stationA.lng];
     STOP.B.latlng = [stopB.lat, stopB.lng];
 
-    let current = { buses: [], arrivals14: [], asOf: "" };
+    let current = { buses: [], arrivals14: [], arrivals16: [], asOf: "" };
     let startedAt = Date.now();
     let timer = null;
     let paused = false;
     let lastManual = 0;
+    let inflight = null;
 
     const minText = m => String(Math.round(m));
     const plateOf = bus => (/^\d{4}$/.test(String(bus.plate)) ? String(bus.plate) : "");
@@ -137,19 +138,18 @@
 
     // ---------- 계산 결과를 한 번에 모으기 ----------
     function buildRows() {
-      const ctx = { ...data, arrivals14: current.arrivals14, asOf: current.asOf };
+      const ctx = { ...data, arrivals14: current.arrivals14, arrivals16: current.arrivals16 || [], asOf: current.asOf };
       return current.buses.map(function (bus) {
         const color = BusLogic.classify(bus.plate, data.vehicles);
         const seq = BusLogic.locate(bus, data.stations);
         const station = data.stations.find(s => s.seq === seq);
-        const estimate = BusLogic.estimate(bus, ctx);
+        // 타는 곳 도착 시간(estimates)의 첫 값을 씁니다. 14~15번 파랑 버스는 1단지입구 시간이 나옵니다.
+        // 시간이 없는 경우(예: 위치가 멈춘 빨강 버스)는 estimate의 안내 문구를 그대로 씁니다.
+        const estimate = BusLogic.estimates(bus, ctx)[0] || BusLogic.estimate(bus, ctx);
         const state = estimate.minutes != null ? BusLogic.rowState(estimate.minutes, estimate.stop, data.config) : null;
         return { bus, color, seq, station, estimate, state, entering: color === "red" && seq === 13 };
       });
     }
-
-    // 위치 정보가 마지막으로 바뀐 뒤 지난 시간(초). 알 수 없으면 0.
-    function positionAge(bus) { return BusLogic.positionAge(bus, current.asOf); }
 
     function showBuses(rows) {
       busLayer.clearLayers();
@@ -158,17 +158,22 @@
         // 벽산1단지입구(16번)를 지난 버스와 내려가는 버스는 그리지 않습니다.
         if (row.seq != null && row.seq >= 16) return;
         // 단지 안으로 들어가 위치가 멈춘 빨강 버스는 버스 그림 대신 글자표로 모읍니다.
-        if (row.entering && positionAge(row.bus) > BusLogic.STALE_SECONDS) { inside.push(plateOf(row.bus)); return; }
+        // 최근 위치인지는 계산(logic.js)과 같은 함수로 판단합니다. 시각을 알 수 없으면 멈춘 것으로 봅니다.
+        if (row.entering && !BusLogic.isFresh(row.bus, current.asOf)) { inside.push(plateOf(row.bus)); return; }
         const mine = isPicked(row.bus);
         const marker = L.marker([row.bus.lat, row.bus.lng], {
           pane: "busPane", zIndexOffset: mine ? 3000 : 2000,
           icon: L.divIcon({ className: "bus-icon", html: busIconHtml(row.color, row.bus.plate, mine), iconSize: [34, 46], iconAnchor: [17, 16] })
         });
-        let label = `${plateOf(row.bus)}번 \u00B7 ${row.station ? row.station.name : "위치 확인 안 됨"}`;
+        let label = row.entering
+          ? `${plateOf(row.bus)}번 \u00B7 동일여고를 지나 단지로 들어가는 중`
+          : `${plateOf(row.bus)}번 \u00B7 ${row.station ? row.station.name : "위치 확인 안 됨"}`;
         if (mine) label += " \u00B7 위 카드의 버스";
-        if (row.entering) label = `${plateOf(row.bus)}번 \u00B7 동일여고를 지나 단지로 들어가는 중`;
         if (row.estimate.soon) label += " \u00B7 곧 102동 도착";
-        else if (row.estimate.minutes != null) label += ` \u00B7 ${row.estimate.estimated ? "약 " : ""}${minText(row.estimate.minutes)}분 뒤`;
+        else if (row.estimate.minutes != null) {
+          const where = STOP[row.estimate.stop] ? `${STOP[row.estimate.stop].name} ` : "";
+          label += ` \u00B7 ${where}${row.estimate.estimated ? "약 " : ""}${minText(row.estimate.minutes)}분 뒤`;
+        }
         marker.bindPopup(el("div", "", label));
         marker.addTo(busLayer);
       });
@@ -292,12 +297,12 @@
     // ---------- 화면 갱신 ----------
     function render() {
       const rows = buildRows();
-      const advice = BusLogic.advise(current.buses, { ...data, arrivals14: current.arrivals14, asOf: current.asOf });
+      const advice = BusLogic.advise(current.buses, { ...data, arrivals14: current.arrivals14, arrivals16: current.arrivals16 || [], asOf: current.asOf });
       picked = ["A", "C", "B"].filter(key => advice[key]).map(key => advice[key].plate);
       showHero(advice);
       showCompare(advice, rows);
       showBuses(rows);
-      showDiagram(BusLogic.diagramRows(current.buses, { ...data, arrivals14: current.arrivals14, asOf: current.asOf }));
+      showDiagram(BusLogic.diagramRows(current.buses, { ...data, arrivals14: current.arrivals14, arrivals16: current.arrivals16 || [], asOf: current.asOf }));
       if (!loading) $("asof").textContent = current.asOf ? current.asOf.slice(11, 19) : "--:--:--";
       updateStatus();
     }
@@ -313,7 +318,21 @@
 
     function fail(message) { $("error").textContent = message; }
 
-    async function getData() {
+    // 요청이 진행 중이면 새로 보내지 않고 진행 중인 요청의 결과를 함께 기다립니다.
+    function getData() {
+      if (inflight) return inflight;
+      inflight = loadData().finally(function () { inflight = null; });
+      return inflight;
+    }
+
+    // 오늘 조회 한도를 다 쓰면 30초 자동 갱신을 멈춥니다(새로고침 버튼은 그대로 쓸 수 있어요).
+    function stopForQuota() {
+      clearInterval(timer);
+      timer = null;
+      paused = true;
+    }
+
+    async function loadData() {
       const proxyUrl = window.BUS_SITE.proxyUrl;
       if (!proxyUrl || location.search.includes("mock=1")) {
         current = { ...window.BUS_MOCK, isMock: true };
@@ -325,7 +344,9 @@
         const response = await fetch(proxyUrl);
         const payload = BusLogic.normalize(await response.json());
         if (!payload.ok) {
+          if (payload.error === "quota") stopForQuota();
           fail(payload.error === "quota" ? "오늘 조회 한도를 다 썼어요." : "버스 정보를 못 받았어요. 버스 앱으로 확인해 주세요.");
+          updateStatus();
           return false;
         }
         current = { ...payload, isMock: false };
@@ -334,6 +355,7 @@
         return true;
       } catch (error) {
         fail("버스 정보를 못 받았어요. 버스 앱으로 확인해 주세요.");
+        updateStatus();
         return false;
       }
     }
@@ -380,7 +402,12 @@
       const shown = new Promise(function (resolve) { setTimeout(resolve, 700); });
       const now = Date.now();
       let ok = true;
-      if (now - lastManual >= 5000) { lastManual = now; ok = await getData(); }
+      if (now - lastManual >= 5000) {
+        lastManual = now;
+        ok = await getData();
+        // 새로고침에 성공하면 30초 자동 갱신을 처음부터 다시 셉니다(10분 뒤에는 전처럼 멈춥니다).
+        if (ok) startAutoRefresh();
+      }
       await shown;
       setLoading(false);
       if (!ok) toast("버스 정보를 못 받았어요");
@@ -407,7 +434,8 @@
         return response.ok ? response.text() : "";
       }).then(function (text) {
         const latest = text.trim();
-        if (!/^\d{14}$/.test(latest) || latest === mine) return;
+        // 둘 다 14자리 숫자라 글자 비교로 순서를 알 수 있습니다. 같거나 더 예전이면 다시 열지 않습니다.
+        if (!/^\d{14}$/.test(latest) || latest <= mine) return;
         const params = new URLSearchParams(location.search);
         if (params.get("r") === latest) return;
         params.set("r", latest);
@@ -420,6 +448,10 @@
     $("tab-diagram").addEventListener("click", () => selectTab("diagram"));
     $("refresh").addEventListener("click", onRefresh);
     $("banner").addEventListener("click", onRefresh);
+    // 화면이 다시 보이면 자료가 오래됐는지 바로 다시 표시합니다.
+    document.addEventListener("visibilitychange", function () {
+      if (document.visibilityState === "visible") updateStatus();
+    });
     if (location.hash === "#diagram") selectTab("diagram");
     getData();
     startAutoRefresh();
